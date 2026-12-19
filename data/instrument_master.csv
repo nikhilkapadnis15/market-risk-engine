@@ -1,0 +1,5 @@
+instrument_id,product_type,instrument_name,currency,maturity_date,notional
+IRS001,IRS,USD 5Y Pay-Fixed Swap,USD,2029-06-15,10000000.0
+BND001,BOND,UST 10Y Benchmark Note,USD,2034-08-15,8000000.0
+EQF001,EQ_FUT,S&P 500 E-Mini Future,USD,2026-03-20,5000000.0
+FXF001,FX_FWD,EUR/USD 3M FX Forward,USD,2026-03-18,7000000.0
