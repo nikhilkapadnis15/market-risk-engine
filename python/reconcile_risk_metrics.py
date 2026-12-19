@@ -1,44 +1,78 @@
-# -*- coding: utf-8 -*-
-"""
-Created on Fri Dec 18 18:22:34 2026
-
-@author: Nikhil
-"""
-
+from pathlib import Path
+import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
-df = pd.read_csv(r"F:\WORK\Risk\market-risk-engine\data\portfolio_daily_pnl.csv")
-df["business_date"] = pd.to_datetime(df["business_date"])
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_PATH = BASE_DIR / "data" / "portfolio_daily_pnl.csv"
 
-# Filter to MR001 and aggregate to daily portfolio P&L
-port_pnl = (
-    df[df["portfolio_id"] == "MR001"]
-    .groupby("business_date")["daily_pnl"]
-    .sum()
-    .sort_index()
-)
+# Optional SQL baseline reference for MR001 (from 03_var_es_reconciliation.sql)
+SQL_BASELINE_MR001 = {
+    "Observations": 1000,
+    "Mean Daily Loss": 6396.72,
+    "Historical 95% VaR": 185004.17,
+    "Historical 95% ES": 308407.18,
+    "Tail Days (95% >= VaR)": 50,
+    "Historical 99% VaR": 452550.51,
+    "Historical 99% ES": 542129.43,
+    "Tail Days (99% >= VaR)": 10,
+    "Max Observed Loss": 651208.46,
+}
 
-# Positive loss convention: Loss = -PnL
-losses = -port_pnl
 
-py_obs = len(losses)
-py_mean_loss = losses.mean()
-py_var_95 = losses.quantile(0.95)
-py_var_99 = losses.quantile(0.99)
+def main(portfolio_id: str = "MR001") -> None:
+    if not DATA_PATH.exists():
+        raise FileNotFoundError(f"Missing P&L file at: {DATA_PATH}")
 
-# Bonus: Parametric (Normal) 99% VaR and Historical 99% ES
-mu = losses.mean()
-sigma = losses.std(ddof=1)
-z_99 = norm.ppf(0.99)
-param_var_99 = mu + z_99 * sigma
-hist_es_99 = losses[losses >= py_var_99].mean()
+    df = pd.read_csv(DATA_PATH)
+    df["business_date"] = pd.to_datetime(df["business_date"])
 
-recon = pd.DataFrame({
-    "Metric": ["Observations", "Mean Daily Loss", "Historical 95% VaR", "Historical 99% VaR"],
-    "Python": [py_obs, round(py_mean_loss, 2), round(py_var_95, 2), round(py_var_99, 2)],
-})
+    port_pnl = (
+        df[df["portfolio_id"] == portfolio_id]
+        .groupby("business_date")["daily_pnl"]
+        .sum()
+        .sort_index()
+    )
 
-print(recon.to_string(index=False))
-print(f"\nHistorical 99% ES : {hist_es_99:,.2f}")
-print(f"Parametric 99% VaR : {param_var_99:,.2f}")
+    # Positive-loss convention: Loss = -PnL
+    losses = -port_pnl
+
+    var_95 = float(losses.quantile(0.95))
+    var_99 = float(losses.quantile(0.99))
+
+    tail_95 = losses[losses >= var_95]
+    tail_99 = losses[losses >= var_99]
+
+    es_95 = float(tail_95.mean())
+    es_99 = float(tail_99.mean())
+
+    mu = float(losses.mean())
+    sigma = float(losses.std(ddof=1))
+    param_var_99 = mu + norm.ppf(0.99) * sigma
+
+    rows = [
+        ("Observations", len(losses), SQL_BASELINE_MR001.get("Observations")),
+        ("Mean Daily Loss", round(mu, 2), SQL_BASELINE_MR001.get("Mean Daily Loss")),
+        ("Historical 95% VaR", round(var_95, 2), SQL_BASELINE_MR001.get("Historical 95% VaR")),
+        ("Historical 95% ES", round(es_95, 2), SQL_BASELINE_MR001.get("Historical 95% ES")),
+        ("Tail Days (95% >= VaR)", int(len(tail_95)), SQL_BASELINE_MR001.get("Tail Days (95% >= VaR)")),
+        ("Historical 99% VaR", round(var_99, 2), SQL_BASELINE_MR001.get("Historical 99% VaR")),
+        ("Historical 99% ES", round(es_99, 2), SQL_BASELINE_MR001.get("Historical 99% ES")),
+        ("Tail Days (99% >= VaR)", int(len(tail_99)), SQL_BASELINE_MR001.get("Tail Days (99% >= VaR)")),
+        ("Parametric 99% VaR (Normal)", round(param_var_99, 2), None),
+        ("Max Observed Loss", round(float(losses.max()), 2), SQL_BASELINE_MR001.get("Max Observed Loss")),
+    ]
+
+    summary = pd.DataFrame(rows, columns=["Metric", "Python_Value", "SQL_Baseline"])
+    summary["Diff_Py_Minus_SQL"] = np.where(
+        summary["SQL_Baseline"].notna(),
+        (summary["Python_Value"] - summary["SQL_Baseline"]).round(2),
+        np.nan,
+    )
+
+    print(f"Portfolio: {portfolio_id} | Source: {DATA_PATH}")
+    print(summary.to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()
