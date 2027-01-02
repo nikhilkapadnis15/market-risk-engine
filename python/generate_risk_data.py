@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-DEFAULT_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+DEFAULT_DATA_DIR = Path(__file__).resolve().parent.parent / "data"   ##DEFAULT_DATA_DIR:module-level constant
 
 def generate_market_risk_dataset(
     n_days: int = 1000,

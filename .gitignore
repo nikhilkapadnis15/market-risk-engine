@@ -2,3 +2,7 @@ __pycache__/
 *.py[cod]
 .spyproject/
 *.bak
+labs/
+outputs/
+data/portfolio_daily_pnl.xlsx
+docs/Risk Project 01.docx
